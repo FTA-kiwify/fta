@@ -1,7 +1,6 @@
 // src/server.ts
 import { fastify } from "fastify";
 import { slackRoutes } from "./routes/slackRoutes";
-import { sendMessage } from "./routes/sendMessage";
 import { startCrons } from "./jobs/startCrons";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
@@ -26,7 +25,6 @@ async function main() {
   app.register(slackRoutes);
   app.register(slackOAuthRoutes);
   app.register(portalRoutes);
-  app.register(sendMessage);
   app.register(adminRoutes);
   
 
