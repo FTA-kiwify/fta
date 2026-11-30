@@ -204,15 +204,24 @@ export async function canAccessProcess(
 }
 export async function canAccessTask(
     viewerSlackUserId: string,
-    taskId: string
+    taskId: string,
+    taskStore = prisma.task,
+    collaboratorAccess = canAccessCollaborator
 ) {
 
-    const task = await prisma.task.findUnique({
+    const task = await taskStore.findUnique({
         where: {
             id: taskId,
         },
         select: {
             responsible: true,
+            delegation: true,
+            calendarPrivate: true,
+            carbonCopies: {
+                select: {
+                    slackUserId: true,
+                },
+            },
         },
     });
 
@@ -227,7 +236,16 @@ export async function canAccessTask(
 
     // Caso contrário, aplica a mesma regra de acesso
     // utilizada para colaboradores.
-    return canAccessCollaborator(
+    if (task.calendarPrivate) {
+        return (
+            task.delegation === viewerSlackUserId ||
+            task.carbonCopies.some(
+                copy => copy.slackUserId === viewerSlackUserId
+            )
+        );
+    }
+
+    return collaboratorAccess(
         viewerSlackUserId,
         task.responsible
     );
