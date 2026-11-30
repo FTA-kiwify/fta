@@ -20,10 +20,10 @@ export async function openQuestionThread(args: {
   slack: WebClient;
   taskId: string;
   requestedBy: string; // quem clicou no botão
-}) {
+}, taskStore = prisma.task) {
   const { slack, taskId, requestedBy } = args;
 
-  const task = await prisma.task.findUnique({
+  const task = await taskStore.findUnique({
     where: { id: taskId },
     select: {
       id: true,
@@ -38,6 +38,19 @@ export async function openQuestionThread(args: {
   if (!task) throw new Error(`Task not found: ${taskId}`);
 
   const cc = task.carbonCopies.map((c) => c.slackUserId);
+
+  // Somente os envolvidos podem iniciar uma conversa.
+  const canOpenThread =
+    Boolean(requestedBy?.trim()) &&
+    (
+      task.responsible === requestedBy ||
+      task.delegation === requestedBy ||
+      cc.includes(requestedBy)
+    );
+
+  if (!canOpenThread) {
+    throw new Error("Sem permissao para abrir thread.");
+  }
 
   const participants = uniq([
     requestedBy,
