@@ -701,11 +701,46 @@ export async function interactive(app: FastifyInstance, slack: WebClient) {
       }
 
       // =========================================================
+      // ATALHO DE MENSAGEM: Criar tarefa no FTA (menu ⋮ da mensagem)
+      // =========================================================
+      if (payload.type === "message_action" && payload.callback_id === "fta_create_from_message") {
+        const triggerId = payload.trigger_id as string | undefined;
+        if (!userSlackId || !triggerId) return reply.status(200).send();
+
+        const messageText = String(payload.message?.text ?? "")
+          .replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, "@$1")
+          .trim();
+        const author = payload.message?.user as string | undefined;
+
+        await slack.views.open({
+          trigger_id: triggerId,
+          view: createTaskModalView({
+            initialTitle: truncate(messageText.split("\n")[0] || "Nova tarefa", 150),
+            initialDescription: [
+              messageText,
+              author ? `\n(Mensagem de <@${author}>)` : "",
+            ].join("").slice(0, 2900),
+          }),
+        });
+
+        return reply.status(200).send();
+      }
+
+      // =========================================================
       // 1) BLOCK ACTIONS
       // =========================================================
       if (payload.type === "block_actions") {
         const action = payload.actions?.[0];
         const actionId = String(action?.action_id ?? "");
+
+        // Botões Confirmar/Cancelar do @FTA (src/mcp/slackBot)
+        if (actionId === "fta_cmd_confirm" || actionId === "fta_cmd_cancel") {
+          reply.status(200).send();
+          void import("../mcp/slackBot/commandHandler")
+            .then(m => m.handleCommandButton({ slack, payload, log: req.log }))
+            .catch(e => req.log.error({ e }, "[INTERACTIVE] fta_cmd failed"));
+          return;
+        }
         const triggerId = payload.trigger_id as string | undefined;
 
         // ✅ Debug rápido (se quiser manter)

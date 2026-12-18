@@ -14,6 +14,7 @@ import { registerAllTools } from "../mcpRoutes";
 import { resolveManySlackNames } from "../../services/slackUserLookup";
 import { anthropicCaller } from "./anthropic";
 import { buildSystemPrompt, runMentionAgent, type ThreadMessage, type ToolCaller } from "./agent";
+import { handleCommandMention } from "./commandHandler";
 
 type Logger = { error: (obj: unknown, msg?: string) => void };
 
@@ -101,10 +102,10 @@ export async function handleAppMention(args: {
     return;
   }
 
-  const reply = (text: string) =>
-    slack.chat.postMessage({ channel, thread_ts: threadTs, text }).catch(err =>
-      log.error({ err }, "[FTA_BOT] postMessage failed")
-    );
+  const reply = (text: string, blocks?: unknown[]) =>
+    slack.chat
+      .postMessage({ channel, thread_ts: threadTs, text, ...(blocks ? { blocks: blocks as any } : {}) })
+      .catch(err => log.error({ err }, "[FTA_BOT] postMessage failed"));
 
   try {
     // 1) Lê a thread direto do Slack. Isso também confirma que a mensagem
@@ -133,15 +134,35 @@ export async function handleAppMention(args: {
       return;
     }
 
+    const botUserId = await getBotUserId(slack);
     const callModel = anthropicCaller();
 
+    // Sem chave da API de IA: modo de comandos (custo zero).
     if (!callModel) {
-      await reply("O assistente do FTA ainda não está configurado neste ambiente.");
+      const root = messages.find(m => m.ts === threadTs);
+      const permalink: any = await slack.chat
+        .getPermalink({ channel, message_ts: threadTs })
+        .catch(() => null);
+
+      await handleCommandMention({
+        slack,
+        channel,
+        threadTs,
+        text: String(original.text ?? ""),
+        user: { slackUserId: collaborator.slackUserId, name: collaborator.name, email: collaborator.email },
+        botUserId,
+        threadRootText:
+          root && root.ts !== eventTs
+            ? String(root.text ?? "").replace(MENTION_RE, "").trim()
+            : "",
+        threadPermalink: permalink?.permalink ?? null,
+        log,
+        reply,
+      });
       return;
     }
 
     // 3) Monta a conversa com nomes no lugar dos IDs.
-    const botUserId = await getBotUserId(slack);
 
     const ids = new Set<string>();
     for (const m of messages) {
