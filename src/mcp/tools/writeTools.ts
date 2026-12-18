@@ -34,6 +34,7 @@ export type WriteToolDeps = {
   completeTask: (args: { actorSlackId: string; taskId: string }) => Promise<{ completed: string[]; nextCreated: string[] }>;
   rescheduleTask: (args: { actorSlackId: string; taskId: string; newDateIso: string; newTime?: string | null }) => Promise<unknown>;
   cancelTask: (args: { actorSlackId: string; taskId: string }) => Promise<unknown>;
+  openThread?: (args: { actorSlackId: string; taskId: string; message?: string | null }) => Promise<{ link: string | null }>;
   audit: (action: string, metadata: unknown) => Promise<void>;
   /** Já é responsável ou já delegou alguma tarefa (modo "users"). */
   isFtaUser?: (slackId: string) => Promise<boolean>;
@@ -363,4 +364,58 @@ export function registerWriteTools(server: McpServer, user: McpUser, deps: Write
     auditAction: "MCP_TASK_CANCELLED",
     doneStatus: "CANCELADA",
   });
+
+  server.registerTool(
+    "fta_abrir_thread",
+    {
+      title: "Abrir thread da tarefa",
+      description:
+        "Abre uma thread no Slack com o FTA e todos os envolvidos na tarefa (igual ao botão 'Abrir thread'), " +
+        "marcando as pessoas. Opcionalmente já envia uma mensagem sua na thread, por exemplo pedindo algo a alguém. " +
+        "Responsável, quem delegou ou quem está em cópia podem abrir. Primeiro chame sem 'confirmar' para obter o resumo.",
+      inputSchema: {
+        tarefa_id: z.string().min(1),
+        mensagem: z.string().max(3000).optional().describe("Texto que você quer mandar na thread (opcional)"),
+        confirmar: confirmarSchema,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async (args: any) =>
+      guarded(async () => {
+        if (!deps.openThread) return fail("Abrir thread não está disponível.");
+        const taskId = String(args.tarefa_id).trim();
+        const task = await deps.getTask(taskId);
+        if (!task) return fail("Tarefa não encontrada.");
+
+        if (!task.participants.includes(user.slackUserId)) {
+          return fail("Só quem está envolvido na tarefa (responsável, quem delegou, backup ou cópia) pode abrir a thread.");
+        }
+
+        await assertWriteAllowed([user.slackUserId, ...task.participants], { requester: user.slackUserId, isFtaUser: deps.isFtaUser });
+
+        const people = Array.from(new Set([user.slackUserId, ...task.participants]));
+
+        if (!args.confirmar) {
+          const names = await deps.resolveNames(people);
+          return preview("abrir_thread", {
+            tarefa: task.title,
+            envolvidos: people.map(id => names[id] ?? id),
+            mensagem: args.mensagem ?? null,
+            efeitos: "Abre um grupo no Slack com o FTA e os envolvidos, cria a thread da tarefa marcando todos" +
+              (args.mensagem ? " e manda a sua mensagem nela." : "."),
+            link: `${deps.baseUrl}/portal/tasks/${task.id}`,
+          });
+        }
+
+        const result = await deps.openThread({ actorSlackId: user.slackUserId, taskId: task.id, message: args.mensagem ?? null });
+        await deps.audit("MCP_TASK_THREAD_OPENED", { taskId: task.id });
+
+        return text({
+          status: "THREAD_ABERTA",
+          tarefa: task.title,
+          thread: result.link,
+          link: `${deps.baseUrl}/portal/tasks/${task.id}`,
+        });
+      })
+  );
 }

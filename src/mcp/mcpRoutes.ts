@@ -92,6 +92,7 @@ export function registerAllTools(
     completeTask: async args => (await loadActions()).completeTaskAction(slack, args),
     rescheduleTask: async args => (await loadActions()).rescheduleTaskAction(slack, args, log),
     cancelTask: async args => (await loadActions()).cancelTaskAction(slack, args),
+    openThread: async args => (await loadActions()).openThreadAction(slack, args),
     audit: async (action, metadata) => {
       try {
         await logPortalAction({
