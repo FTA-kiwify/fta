@@ -35,6 +35,8 @@ export type WriteToolDeps = {
   rescheduleTask: (args: { actorSlackId: string; taskId: string; newDateIso: string; newTime?: string | null }) => Promise<unknown>;
   cancelTask: (args: { actorSlackId: string; taskId: string }) => Promise<unknown>;
   audit: (action: string, metadata: unknown) => Promise<void>;
+  /** Já é responsável ou já delegou alguma tarefa (modo "users"). */
+  isFtaUser?: (slackId: string) => Promise<boolean>;
 };
 
 const URGENCIAS = ["light", "asap", "turbo"] as const;
@@ -174,7 +176,7 @@ export function registerWriteTools(server: McpServer, user: McpUser, deps: Write
           ...(input.carbonCopies ?? []),
         ];
 
-        assertWriteAllowed(people);
+        await assertWriteAllowed(people, { requester: user.slackUserId, isFtaUser: deps.isFtaUser });
 
         if (!args.confirmar) {
           const names = await deps.resolveNames(people.filter(Boolean) as string[]);
@@ -254,7 +256,7 @@ export function registerWriteTools(server: McpServer, user: McpUser, deps: Write
             return fail("Apenas o responsável ou quem delegou a tarefa pode fazer isso.");
           }
 
-          assertWriteAllowed([user.slackUserId, ...task.participants]);
+          await assertWriteAllowed([user.slackUserId, ...task.participants], { requester: user.slackUserId, isFtaUser: deps.isFtaUser });
 
           config.check(task, args);
 

@@ -50,6 +50,13 @@ export function registerAllTools(
     baseUrl,
     searchCollaborators: query => searchCollaborators(slack, query),
     resolveNames: resolveManySlackNames,
+    isFtaUser: async slackId => {
+      const found = await prisma.task.findFirst({
+        where: { OR: [{ responsible: slackId }, { delegation: slackId }] },
+        select: { id: true },
+      });
+      return !!found;
+    },
     getTask: async taskId => {
       const task = await prisma.task.findUnique({
         where: { id: taskId },
