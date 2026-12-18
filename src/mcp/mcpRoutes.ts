@@ -14,6 +14,13 @@ import { verifyMcpToken } from "./auth/tokens";
 import { getPublicBaseUrl } from "./config";
 import { mcpOAuthRoutes, type McpOAuthDeps } from "./oauthRoutes";
 import { defaultReadToolDeps, registerReadTools, type McpUser } from "./tools/readTools";
+import { registerWriteTools } from "./tools/writeTools";
+import { getWriteMode } from "./writeGate";
+import { resolveManySlackNames } from "../services/slackUserLookup";
+import { searchCollaborators } from "./actions/collaboratorSearch";
+// As ações de escrita carregam services do Slack/Calendar; são importadas
+// só quando usadas.
+const loadActions = () => import("./actions/taskActions");
 
 export type McpRouteDeps = McpOAuthDeps & {
   // Confere rapidamente (só banco) se a pessoa não foi desativada no FTA.
@@ -48,8 +55,73 @@ export function defaultMcpRouteDeps(): McpRouteDeps {
       return state?.status === "inactive";
     },
 
-    registerTools: (server, user, request) =>
-      registerReadTools(server, user, defaultReadToolDeps(getPublicBaseUrl(request))),
+    registerTools: (server, user, request) => {
+      const baseUrl = getPublicBaseUrl(request);
+
+      registerReadTools(server, user, defaultReadToolDeps(baseUrl));
+
+      // Escrita só aparece se MCP_WRITE_MODE estiver configurado (ver writeGate.ts).
+      if (getWriteMode() === "off") {
+        return;
+      }
+
+      registerWriteTools(server, user, {
+        baseUrl,
+        searchCollaborators: query => searchCollaborators(slack, query),
+        resolveNames: resolveManySlackNames,
+        getTask: async taskId => {
+          const task = await prisma.task.findUnique({
+            where: { id: taskId },
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              taskType: true,
+              term: true,
+              deadlineTime: true,
+              responsible: true,
+              delegation: true,
+              backupResponsible: true,
+              carbonCopies: { select: { slackUserId: true } },
+            },
+          });
+
+          if (!task) {
+            return null;
+          }
+
+          return {
+            ...task,
+            participants: [
+              task.responsible,
+              task.delegation,
+              task.backupResponsible,
+              ...task.carbonCopies.map(c => c.slackUserId),
+            ].filter(Boolean) as string[],
+          };
+        },
+        createTask: async input => (await loadActions()).createTaskAction(slack, input, request.log),
+        completeTask: async args => (await loadActions()).completeTaskAction(slack, args),
+        rescheduleTask: async args => (await loadActions()).rescheduleTaskAction(slack, args, request.log),
+        cancelTask: async args => (await loadActions()).cancelTaskAction(slack, args),
+        audit: async (action, metadata) => {
+          try {
+            await logPortalAction({
+              slackUserId: user.slackUserId,
+              userName: user.name,
+              userEmail: user.email,
+              action,
+              entityType: "task",
+              entityId: (metadata as any)?.taskId ?? null,
+              path: "/mcp",
+              metadata,
+            });
+          } catch {
+            // auditoria nunca derruba a ação
+          }
+        },
+      });
+    },
   };
 }
 
@@ -98,7 +170,8 @@ export async function mcpRoutes(app: FastifyInstance, deps: McpRouteDeps = defau
       {
         instructions:
           "FTA é a ferramenta de tarefas da Kiwify (Slack + portal). " +
-          "Use as ferramentas fta_* para consultar as tarefas do usuário autenticado. " +
+          "Use as ferramentas fta_* para consultar e gerenciar as tarefas do usuário autenticado. " +
+          "Para criar, concluir, reprogramar ou cancelar: chame primeiro sem confirmar, mostre o resumo e só confirme após um sim explícito do usuário. " +
           "Datas estão no fuso de São Paulo (AAAA-MM-DD). Sempre mostre o link do portal ao citar uma tarefa.",
       }
     );
