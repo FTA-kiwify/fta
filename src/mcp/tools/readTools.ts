@@ -137,7 +137,11 @@ export async function formatTaskRows(
         r.status === "pending" && r.taskType !== "on_demand" && !!prazo && prazo < today,
       urgencia: r.urgency ? URGENCIA[r.urgency] ?? r.urgency : null,
       tipo: r.taskType === "on_demand" ? "AOR (sob demanda)" : "normal",
-      recorrencia: r.recurrence && r.recurrence !== "none" ? r.recurrence : null,
+      // O painel não traz a recorrência; nesse caso o campo é omitido
+      // (use fta_ver_tarefa para ver o detalhe).
+      ...(r.recurrence !== undefined
+        ? { recorrencia: r.recurrence && r.recurrence !== "none" ? r.recurrence : null }
+        : {}),
       status: r.status ?? null,
       responsavel: r.responsible ? names[r.responsible] ?? r.responsible : null,
       delegada_por: r.delegation ? names[r.delegation] ?? r.delegation : null,

@@ -13,6 +13,7 @@ import {
 } from "../portal/auth";
 import { getMcpResourceUrl, getPublicBaseUrl, isAllowedRedirectUri } from "./config";
 import { setMcpReturnCookie } from "./loginReturn";
+import { getWriteMode } from "./writeGate";
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   CODE_TTL_SECONDS,
@@ -368,6 +369,7 @@ export async function mcpOAuthRoutes(app: FastifyInstance, deps: McpOAuthDeps) {
          <ul>
            <li>Ver as suas tarefas e as que você delegou</li>
            <li>Ver detalhes das tarefas que você já pode ver no portal</li>
+           ${getWriteMode() !== "off" ? "<li>Criar, delegar, concluir, reprogramar e cancelar tarefas em seu nome (sempre pedindo sua confirmação antes)</li>" : ""}
          </ul>
          <p class="muted">Ele terá as mesmas permissões que você tem no portal. Destino: ${escapeHtml(redirectHost)}</p>
          <form method="post" action="/mcp/oauth/authorize">
