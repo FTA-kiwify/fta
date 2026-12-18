@@ -11,6 +11,7 @@ import { startPruneDoneTasksCron } from "./jobs/pruneDoneTasksCron";
 import { adminRoutes } from "./routes/admin";
 import { portalRoutes } from "./routes/portal";
 import { slackOAuthRoutes } from "./routes/slackOAuthRoutes";
+import { mcpRoutes } from "./mcp/mcpRoutes";
 
 async function main() {
   const app = fastify({ logger: { level: "info" } });
@@ -26,6 +27,11 @@ async function main() {
   app.register(slackOAuthRoutes);
   app.register(portalRoutes);
   app.register(adminRoutes);
+
+  // MCP (conector do Claude). Rotas novas e isoladas: /mcp, /mcp/oauth/* e /.well-known/*
+  app.register(async (mcpApp) => {
+    await mcpRoutes(mcpApp);
+  });
   
 
   app.register(googleOAuthRoutes, { prefix: "/google" });
