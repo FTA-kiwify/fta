@@ -40,6 +40,14 @@ export async function events(app: FastifyInstance, slack: WebClient) {
       return;
     }
 
+    // @FTA mencionado num canal/thread: assistente do MCP (src/mcp/slackBot)
+    if (event?.type === "app_mention") {
+      void import("../mcp/slackBot/mentionHandler")
+        .then(m => m.handleAppMention({ slack, event, log: req.log }))
+        .catch(e => req.log.error({ e }, "[EVENTS] app_mention failed"));
+      return;
+    }
+
     // Só queremos DM
     if (event?.type !== "message" || event?.channel_type !== "im") return;
 

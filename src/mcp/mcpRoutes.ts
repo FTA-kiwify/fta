@@ -28,6 +28,82 @@ export type McpRouteDeps = McpOAuthDeps & {
   registerTools: (server: McpServer, user: McpUser, request: FastifyRequest) => void;
 };
 
+type Logger = { error: (obj: unknown, msg?: string) => void };
+
+// Registra as ferramentas do FTA num servidor MCP. Usado pelo conector
+// (/mcp) e pelo @FTA no Slack, para os dois terem exatamente as mesmas regras.
+export function registerAllTools(
+  server: McpServer,
+  user: McpUser,
+  ctx: { slack: WebClient; baseUrl: string; log: Logger; auditPath: string }
+) {
+  const { slack, baseUrl, log } = ctx;
+
+  registerReadTools(server, user, defaultReadToolDeps(baseUrl));
+
+  // Escrita só aparece se MCP_WRITE_MODE estiver configurado (ver writeGate.ts).
+  if (getWriteMode() === "off") {
+    return;
+  }
+
+  registerWriteTools(server, user, {
+    baseUrl,
+    searchCollaborators: query => searchCollaborators(slack, query),
+    resolveNames: resolveManySlackNames,
+    getTask: async taskId => {
+      const task = await prisma.task.findUnique({
+        where: { id: taskId },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          taskType: true,
+          term: true,
+          deadlineTime: true,
+          responsible: true,
+          delegation: true,
+          backupResponsible: true,
+          carbonCopies: { select: { slackUserId: true } },
+        },
+      });
+
+      if (!task) {
+        return null;
+      }
+
+      return {
+        ...task,
+        participants: [
+          task.responsible,
+          task.delegation,
+          task.backupResponsible,
+          ...task.carbonCopies.map(c => c.slackUserId),
+        ].filter(Boolean) as string[],
+      };
+    },
+    createTask: async input => (await loadActions()).createTaskAction(slack, input, log),
+    completeTask: async args => (await loadActions()).completeTaskAction(slack, args),
+    rescheduleTask: async args => (await loadActions()).rescheduleTaskAction(slack, args, log),
+    cancelTask: async args => (await loadActions()).cancelTaskAction(slack, args),
+    audit: async (action, metadata) => {
+      try {
+        await logPortalAction({
+          slackUserId: user.slackUserId,
+          userName: user.name,
+          userEmail: user.email,
+          action,
+          entityType: "task",
+          entityId: (metadata as any)?.taskId ?? null,
+          path: ctx.auditPath,
+          metadata,
+        });
+      } catch {
+        // auditoria nunca derruba a ação
+      }
+    },
+  });
+}
+
 export function defaultMcpRouteDeps(): McpRouteDeps {
   const slack = new WebClient(process.env.SLACK_BOT_TOKEN);
 
@@ -55,73 +131,13 @@ export function defaultMcpRouteDeps(): McpRouteDeps {
       return state?.status === "inactive";
     },
 
-    registerTools: (server, user, request) => {
-      const baseUrl = getPublicBaseUrl(request);
-
-      registerReadTools(server, user, defaultReadToolDeps(baseUrl));
-
-      // Escrita só aparece se MCP_WRITE_MODE estiver configurado (ver writeGate.ts).
-      if (getWriteMode() === "off") {
-        return;
-      }
-
-      registerWriteTools(server, user, {
-        baseUrl,
-        searchCollaborators: query => searchCollaborators(slack, query),
-        resolveNames: resolveManySlackNames,
-        getTask: async taskId => {
-          const task = await prisma.task.findUnique({
-            where: { id: taskId },
-            select: {
-              id: true,
-              title: true,
-              status: true,
-              taskType: true,
-              term: true,
-              deadlineTime: true,
-              responsible: true,
-              delegation: true,
-              backupResponsible: true,
-              carbonCopies: { select: { slackUserId: true } },
-            },
-          });
-
-          if (!task) {
-            return null;
-          }
-
-          return {
-            ...task,
-            participants: [
-              task.responsible,
-              task.delegation,
-              task.backupResponsible,
-              ...task.carbonCopies.map(c => c.slackUserId),
-            ].filter(Boolean) as string[],
-          };
-        },
-        createTask: async input => (await loadActions()).createTaskAction(slack, input, request.log),
-        completeTask: async args => (await loadActions()).completeTaskAction(slack, args),
-        rescheduleTask: async args => (await loadActions()).rescheduleTaskAction(slack, args, request.log),
-        cancelTask: async args => (await loadActions()).cancelTaskAction(slack, args),
-        audit: async (action, metadata) => {
-          try {
-            await logPortalAction({
-              slackUserId: user.slackUserId,
-              userName: user.name,
-              userEmail: user.email,
-              action,
-              entityType: "task",
-              entityId: (metadata as any)?.taskId ?? null,
-              path: "/mcp",
-              metadata,
-            });
-          } catch {
-            // auditoria nunca derruba a ação
-          }
-        },
-      });
-    },
+    registerTools: (server, user, request) =>
+      registerAllTools(server, user, {
+        slack,
+        baseUrl: getPublicBaseUrl(request),
+        log: request.log,
+        auditPath: "/mcp",
+      }),
   };
 }
 
