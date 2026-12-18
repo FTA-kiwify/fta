@@ -23,6 +23,7 @@ import { updateTaskOpenMessage } from "../../services/updateTaskOpenMessage";
 import { notifyTaskRescheduledGroup } from "../../services/notifyTaskRescheduledGroup";
 import { notifyTaskCanceledGroup } from "../../services/notifyTaskCanceledGroup";
 import { markTaskOpenMessageAsCanceled } from "../../services/markTaskOpenMessageAsCanceled";
+import { openQuestionThread } from "../../services/openThread";
 import {
   McpActionError,
   todayIsoSaoPaulo,
@@ -362,4 +363,41 @@ export async function cancelTaskAction(
   ]);
 
   return { taskId: task.id, title: task.title };
+}
+
+/**
+ * Mesmo comportamento do botão "Abrir thread" do Slack: abre um grupo com o FTA
+ * e os envolvidos na tarefa e cria a thread. Opcionalmente já manda uma
+ * mensagem de quem pediu dentro da thread.
+ */
+export async function openThreadAction(
+  slack: WebClient,
+  args: { actorSlackId: string; taskId: string; message?: string | null }
+) {
+  const { channelId, ts } = await openQuestionThread({
+    slack,
+    taskId: args.taskId,
+    requestedBy: args.actorSlackId,
+  });
+
+  const message = (args.message ?? "").trim();
+  if (message && ts) {
+    await slack.chat.postMessage({
+      channel: channelId,
+      thread_ts: ts,
+      text: `<@${args.actorSlackId}>: ${message}`,
+    });
+  }
+
+  let link: string | null = null;
+  if (ts) {
+    try {
+      const r = await slack.chat.getPermalink({ channel: channelId, message_ts: ts });
+      link = (r as any)?.permalink ?? null;
+    } catch {
+      link = null;
+    }
+  }
+
+  return { channelId, ts, link };
 }

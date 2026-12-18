@@ -287,3 +287,27 @@ test("modo users: quem já usa o FTA cria para qualquer pessoa; quem nunca usou 
   assert.match(blocked.raw, /já usa o FTA/);
   assert.equal(novo.calls.createTask.length, 0);
 });
+
+test("abrir thread: resumo, depois abre com a mensagem; quem não participa não abre", async () => {
+  const opened: any[] = [];
+  const { call } = await setup({
+    openThread: async args => { opened.push(args); return { link: "https://slack/thread" }; },
+  });
+
+  const prev = await call("fta_abrir_thread", { tarefa_id: "t-ok", mensagem: "Mi, pode olhar?" });
+  assert.equal(prev.json.status, "AGUARDANDO_CONFIRMACAO");
+  assert.equal(opened.length, 0);
+
+  const done = await call("fta_abrir_thread", { tarefa_id: "t-ok", mensagem: "Mi, pode olhar?", confirmar: true });
+  assert.equal(done.json.status, "THREAD_ABERTA");
+  assert.equal(opened[0].message, "Mi, pode olhar?");
+  assert.equal(opened[0].actorSlackId, LARISSA);
+
+  const other = await setup({
+    openThread: async () => ({ link: null }),
+    getTask: async () => ({ id: "x", title: "x", status: "pending", taskType: "normal", term: null, deadlineTime: null,
+      responsible: MICHELE, delegation: MICHELE, participants: [MICHELE] }),
+  });
+  const denied = await other.call("fta_abrir_thread", { tarefa_id: "x", confirmar: true });
+  assert.equal(denied.isError, true);
+});
