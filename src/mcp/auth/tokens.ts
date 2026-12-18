@@ -54,7 +54,17 @@ export type McpCsrfPayload = {
   exp: number;
 };
 
+// Pedido do @FTA no Slack aguardando o clique em "Confirmar".
+export type McpSlackCommandPayload = {
+  t: "cmd";
+  sub: string; // quem pediu (só essa pessoa pode confirmar)
+  tool: string;
+  args: Record<string, unknown>;
+  exp: number;
+};
+
 type AnyPayload =
+  | McpSlackCommandPayload
   | McpClientPayload
   | McpCodePayload
   | McpAccessPayload
