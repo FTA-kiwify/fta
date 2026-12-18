@@ -7,16 +7,18 @@
 //   - "restricted": só funciona quando TODAS as pessoas envolvidas
 //     (quem pede, responsável, quem delegou, backup e cópias) estão em
 //     MCP_WRITE_ALLOWED_SLACK_IDS (IDs do Slack separados por vírgula).
+//   - "users": liberado para quem já é responsável ou já delegou alguma
+//     tarefa no FTA (quem nunca usou o FTA não consegue escrever).
 //   - "on": liberado para todos (respeitando as permissões normais).
 //
 // Assim, quando o código for para a produção, nada muda até alguém
 // configurar essas variáveis de propósito.
 
-export type WriteMode = "off" | "restricted" | "on";
+export type WriteMode = "off" | "restricted" | "users" | "on";
 
 export function getWriteMode(): WriteMode {
   const raw = (process.env.MCP_WRITE_MODE || "off").trim().toLowerCase();
-  return raw === "on" || raw === "restricted" ? raw : "off";
+  return raw === "on" || raw === "restricted" || raw === "users" ? raw : "off";
 }
 
 export function getAllowedWriters() {
@@ -30,7 +32,10 @@ export function getAllowedWriters() {
 
 export class WriteGateError extends Error {}
 
-export function assertWriteAllowed(people: Array<string | null | undefined>) {
+export async function assertWriteAllowed(
+  people: Array<string | null | undefined>,
+  opts: { requester?: string; isFtaUser?: (slackId: string) => Promise<boolean> } = {}
+) {
   const mode = getWriteMode();
 
   if (mode === "off") {
@@ -38,6 +43,17 @@ export function assertWriteAllowed(people: Array<string | null | undefined>) {
   }
 
   if (mode === "on") {
+    return;
+  }
+
+  if (mode === "users") {
+    const ok = !!opts.requester && !!opts.isFtaUser && (await opts.isFtaUser(opts.requester));
+    if (!ok) {
+      throw new WriteGateError(
+        "Criar ou alterar tarefas pelo Claude é liberado para quem já usa o FTA " +
+          "(tem ou delegou alguma tarefa). Crie sua primeira tarefa pelo Slack ou pelo portal."
+      );
+    }
     return;
   }
 

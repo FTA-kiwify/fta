@@ -259,3 +259,31 @@ test("reprogramar para data passada é barrado já no resumo", async () => {
   assert.match(res.raw, /data passada/);
   assert.equal(calls.rescheduleTask.length, 0);
 });
+
+test("modo users: quem já usa o FTA cria para qualquer pessoa; quem nunca usou é bloqueado", async () => {
+  process.env.MCP_WRITE_MODE = "users";
+
+  const usa = await setup({ isFtaUser: async id => id === LARISSA });
+  const ok = await usa.call("fta_criar_tarefa", {
+    titulo: "Para o Douglas",
+    responsavel_id: DOUGLAS,
+    prazo: tomorrowIso(),
+    confirmar: true,
+  });
+  assert.equal(ok.isError, false, ok.raw);
+  assert.equal(usa.calls.createTask.length, 1);
+
+  const resched = await usa.call("fta_reprogramar_tarefa", { tarefa_id: "t-douglas", nova_data: tomorrowIso(), confirmar: true });
+  assert.equal(resched.isError, false, resched.raw);
+
+  const novo = await setup({ isFtaUser: async () => false });
+  const blocked = await novo.call("fta_criar_tarefa", {
+    titulo: "x",
+    responsavel_id: MICHELE,
+    prazo: tomorrowIso(),
+    confirmar: true,
+  });
+  assert.equal(blocked.isError, true);
+  assert.match(blocked.raw, /já usa o FTA/);
+  assert.equal(novo.calls.createTask.length, 0);
+});
