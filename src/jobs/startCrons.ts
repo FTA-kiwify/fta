@@ -53,9 +53,24 @@ export function startCrons() {
 
   cron.schedule(
     cutoffFinalExpr,
-    () => safeRun("cutoffRolloverCron", runCutoffRolloverCron),
+    () => safeRun("cutoffRolloverCron", () => runCutoffRolloverCron()),
     { timezone: TZ }
   );
+  // ✅ Rede de segurança contra datas retroativas:
+  // se o servidor estava fora às 20h (deploy, queda), tarefas atrasadas
+  // ficariam com data passada até a noite seguinte. Às 07:05 e ao subir o
+  // servidor, corrige SÓ as atrasadas (não mexe nas de hoje).
+  cron.schedule(
+    "5 7 * * *",
+    () => safeRun("overdueSafetyNet", () => runCutoffRolloverCron({ onlyOverdue: true })),
+    { timezone: TZ }
+  );
+
+  setTimeout(
+    () => safeRun("overdueSafetyNet (startup)", () => runCutoffRolloverCron({ onlyOverdue: true })),
+    60_000
+  );
+
   // 📘 Notion - sincroniza processos a cada 10 minutos
   cron.schedule(
     "*/10 * * * *",
@@ -67,7 +82,7 @@ export function startCrons() {
   if (process.env.FORCE_TURBO_REMINDER === "1") safeRun("turboUrgencyReminderCron (forced)", runTurboUrgencyReminderCron);
   if (process.env.FORCE_LIGHT_REMINDER === "1") safeRun("lightUrgencyReminderCron (forced)", runLightUrgencyReminderCron);
   if (process.env.FORCE_ASAP_REMINDER === "1") safeRun("asapUrgencyReminderCron (forced)", runAsapUrgencyReminderCron);
-  if (process.env.FORCE_CUTOFF_ROLLOVER === "1") safeRun("cutoffRolloverCron (forced)", runCutoffRolloverCron);
+  if (process.env.FORCE_CUTOFF_ROLLOVER === "1") safeRun("cutoffRolloverCron (forced)", () => runCutoffRolloverCron());
   if (process.env.FORCE_NOTION_SYNC === "1")
     safeRun("notionSyncCron (forced)", runNotionSyncCron);
 

@@ -52,7 +52,7 @@ function saoPauloIsoToUtcDate(iso: string) {
   return new Date(`${iso}T03:00:00.000Z`);
 }
 
-export async function runCutoffRolloverCron() {
+export async function runCutoffRolloverCron(opts: { onlyOverdue?: boolean } = {}) {
   const slack = new WebClient(mustEnv("SLACK_BOT_TOKEN"));
 
   const todayIso = getSaoPauloTodayIso(new Date());
@@ -60,10 +60,11 @@ export async function runCutoffRolloverCron() {
   const tomorrowUtc = saoPauloIsoToUtcDate(tomorrowIso);
 
   // ✅ Só roda para quem tem task com prazo <= hoje (term < amanhã 00:00 SP)
+  //    (ou < hoje, quando só corrige atrasadas)
   const responsibles = await prisma.task.findMany({
     where: {
       status: { notIn: ["done", "cancelled"] },
-      term: { not: null, lt: tomorrowUtc },
+      term: { not: null, lt: opts.onlyOverdue ? saoPauloIsoToUtcDate(todayIso) : tomorrowUtc },
     },
     select: { responsible: true },
     distinct: ["responsible"],
@@ -76,7 +77,10 @@ export async function runCutoffRolloverCron() {
     let result: Awaited<ReturnType<typeof rolloverOverdueTasksForResponsible>>;
 
     try {
-      result = await rolloverOverdueTasksForResponsible({ slackUserId: responsibleSlackId });
+      result = await rolloverOverdueTasksForResponsible({
+        slackUserId: responsibleSlackId,
+        onlyOverdue: opts.onlyOverdue,
+      });
     } catch (e) {
       console.error("[cutoffRolloverCron] rolloverOverdueTasksForResponsible failed:", responsibleSlackId, e);
       continue;
