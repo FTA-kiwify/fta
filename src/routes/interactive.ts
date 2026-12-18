@@ -707,20 +707,18 @@ export async function interactive(app: FastifyInstance, slack: WebClient) {
         const triggerId = payload.trigger_id as string | undefined;
         if (!userSlackId || !triggerId) return reply.status(200).send();
 
-        const messageText = String(payload.message?.text ?? "")
-          .replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, "@$1")
-          .trim();
-        const author = payload.message?.user as string | undefined;
+        const { buildShortcutPrefill } = await import("../mcp/slackBot/messageText");
+
+        const prefill = await buildShortcutPrefill({
+          slack,
+          rawText: String(payload.message?.text ?? ""),
+          authorId: (payload.message?.user as string | undefined) ?? null,
+          clickerId: userSlackId,
+        });
 
         await slack.views.open({
           trigger_id: triggerId,
-          view: createTaskModalView({
-            initialTitle: truncate(messageText.split("\n")[0] || "Nova tarefa", 150),
-            initialDescription: [
-              messageText,
-              author ? `\n(Mensagem de <@${author}>)` : "",
-            ].join("").slice(0, 2900),
-          }),
+          view: createTaskModalView(prefill),
         });
 
         return reply.status(200).send();

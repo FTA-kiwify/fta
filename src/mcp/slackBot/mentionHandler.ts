@@ -15,6 +15,7 @@ import { resolveManySlackNames } from "../../services/slackUserLookup";
 import { anthropicCaller } from "./anthropic";
 import { buildSystemPrompt, runMentionAgent, type ThreadMessage, type ToolCaller } from "./agent";
 import { handleCommandMention } from "./commandHandler";
+import { stripAppSignature } from "./messageText";
 
 type Logger = { error: (obj: unknown, msg?: string) => void };
 
@@ -148,12 +149,12 @@ export async function handleAppMention(args: {
         slack,
         channel,
         threadTs,
-        text: String(original.text ?? ""),
+        text: stripAppSignature(String(original.text ?? "")),
         user: { slackUserId: collaborator.slackUserId, name: collaborator.name, email: collaborator.email },
         botUserId,
         threadRootText:
           root && root.ts !== eventTs
-            ? String(root.text ?? "").replace(MENTION_RE, "").trim()
+            ? stripAppSignature(String(root.text ?? "")).replace(MENTION_RE, "").trim()
             : "",
         threadPermalink: permalink?.permalink ?? null,
         log,
