@@ -9,6 +9,8 @@ type NotifyTaskRescheduledGroupArgs = {
   carbonCopiesSlackIds: string[];
   taskTitle: string;
   newDateBr: string; // "dd/mm/yyyy" (ou "dd/mm/yyyy às HH:MM")
+  // Quem reprogramou. Se não vier, mantém o comportamento antigo (responsável).
+  actorSlackId?: string | null;
 };
 
 function mention(id: string) {
@@ -87,6 +89,7 @@ export async function notifyTaskRescheduledGroup(args: NotifyTaskRescheduledGrou
     carbonCopiesSlackIds,
     taskTitle,
     newDateBr,
+    actorSlackId,
   } = args;
 
   // participantes: responsável + backup + delegador + CCs (sem duplicar)
@@ -100,7 +103,7 @@ export async function notifyTaskRescheduledGroup(args: NotifyTaskRescheduledGrou
   if (!participants.length) return;
 
   // ✅ Mensagem raiz (normal)
-  const rootText = `📅 ${mention(responsibleSlackId)} reprogramou a atividade *${taskTitle}* para *${newDateBr}*`;
+  const rootText = `📅 ${mention(actorSlackId || responsibleSlackId)} reprogramou a atividade *${taskTitle}* para *${newDateBr}*`;
 
   // ✅ Mensagem na thread (com mentions)
   const threadText = buildAlignThreadText({

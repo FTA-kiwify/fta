@@ -11,7 +11,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpUser } from "./readTools";
 import { formatDateSaoPaulo } from "./readTools";
 import type { CreateTaskInput } from "../actions/validation";
-import { McpActionError, validateCreateTask } from "../actions/validation";
+import { McpActionError, todayIsoSaoPaulo, validateCreateTask } from "../actions/validation";
 import { WriteGateError, assertWriteAllowed } from "../writeGate";
 import type { CollaboratorOption } from "../actions/collaboratorSearch";
 
@@ -315,11 +315,15 @@ export function registerWriteTools(server: McpServer, user: McpUser, deps: Write
       nova_data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("AAAA-MM-DD"),
       horario: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM, opcional"),
     },
-    check: task => {
+    check: (task, args) => {
       assertOpen(task);
 
       if (task.taskType === "on_demand") {
         throw new McpActionError("Tarefas AOR não possuem prazo para reprogramar.");
+      }
+
+      if (String(args.nova_data) < todayIsoSaoPaulo()) {
+        throw new McpActionError("Não é permitido reprogramar para uma data passada.");
       }
     },
     summary: (_task, args) => ({

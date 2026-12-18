@@ -75,6 +75,8 @@ export async function buildShortcutPrefill(args: {
   rawText: string;
   authorId: string | null;
   clickerId: string;
+  channelId?: string | null;
+  threadTs?: string | null;
   resolveName?: (id: string) => Promise<string>;
 }) {
   const resolveName = args.resolveName ?? getSlackUserName;
@@ -103,7 +105,12 @@ export async function buildShortcutPrefill(args: {
 
   return {
     initialTitle: title.slice(0, 150),
-    initialDescription: [readable, authorName ? `\n(Mensagem de ${authorName})` : ""].join("").slice(0, 2900),
+    initialDescription: [
+      readable.slice(0, 2700),
+      authorName ? `\n(Mensagem de ${authorName})` : "",
+      // Liga a tarefa à thread: permite "@FTA concluir/reprogramar/cancelar" nela.
+      args.channelId && args.threadTs ? `\nfta-thread:${args.channelId}:${args.threadTs}` : "",
+    ].join(""),
     ...(suggested?.responsible && suggested.responsible !== botId
       ? { initialResponsible: suggested.responsible }
       : {}),

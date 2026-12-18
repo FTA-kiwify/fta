@@ -714,6 +714,11 @@ export async function interactive(app: FastifyInstance, slack: WebClient) {
           rawText: String(payload.message?.text ?? ""),
           authorId: (payload.message?.user as string | undefined) ?? null,
           clickerId: userSlackId,
+          channelId: (payload.channel?.id as string | undefined) ?? null,
+          threadTs:
+            (payload.message?.thread_ts as string | undefined) ??
+            (payload.message?.ts as string | undefined) ??
+            null,
         });
 
         await slack.views.open({
@@ -2779,6 +2784,7 @@ export async function interactive(app: FastifyInstance, slack: WebClient) {
 
               const dmPromise = notifyTaskRescheduledGroup({
                 slack,
+                actorSlackId: userSlackId ?? null,
                 responsibleSlackId: after.responsible,
                 backupResponsibleSlackId: after.backupResponsible ?? null,
                 delegationSlackId: after.delegation ?? null,

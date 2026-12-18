@@ -197,6 +197,7 @@ export function registerReadTools(
           deadlineTime: t.deadlineTime,
           urgency: t.urgency,
           taskType: t.taskType,
+          recurrence: t.recurrence ?? null,
           responsible: t.responsibleSlackId,
           delegation: t.delegatedBySlackId,
         })),
