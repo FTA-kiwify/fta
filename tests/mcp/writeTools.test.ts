@@ -251,3 +251,11 @@ test("tarefa inexistente ou de outras pessoas não é alterada", async () => {
   const missing = await call("fta_concluir_tarefa", { tarefa_id: "nao-existe" });
   assert.equal(missing.isError, true);
 });
+
+test("reprogramar para data passada é barrado já no resumo", async () => {
+  const { call, calls } = await setup();
+  const res = await call("fta_reprogramar_tarefa", { tarefa_id: "t-ok", nova_data: "2020-01-01" });
+  assert.equal(res.isError, true);
+  assert.match(res.raw, /data passada/);
+  assert.equal(calls.rescheduleTask.length, 0);
+});

@@ -54,3 +54,12 @@ test("atalho em mensagem comum usa a primeira frase como título", async () => {
   assert.equal(prefill.initialTitle, "[Teste FTA] Mi, precisamos revisar o extrato FIDC de dezembro antes do fechamento.");
   assert.equal((prefill as any).initialResponsible, undefined);
 });
+
+test("atalho liga a tarefa à thread da mensagem", async () => {
+  const slack: any = { auth: { test: async () => ({ user_id: BOT }) } };
+  const prefill = await buildShortcutPrefill({
+    slack, rawText: "Mi, revisa isso", authorId: null, clickerId: ME, resolveName,
+    channelId: "C0CUSPY5SRW", threadTs: "1797607951.514929",
+  });
+  assert.match(prefill.initialDescription, /fta-thread:C0CUSPY5SRW:1797607951\.514929/);
+});

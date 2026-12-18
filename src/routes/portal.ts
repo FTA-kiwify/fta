@@ -373,6 +373,9 @@ export async function portalRoutes(app: FastifyInstance) {
           notifyTaskRescheduledGroup({
             slack,
 
+            actorSlackId:
+              portalUser.slackUserId,
+
             responsibleSlackId:
               after.responsible,
 

@@ -263,6 +263,7 @@ export async function rescheduleTaskAction(
     const results = await Promise.allSettled([
       notifyTaskRescheduledGroup({
         slack,
+        actorSlackId: args.actorSlackId,
         responsibleSlackId: after.responsible,
         backupResponsibleSlackId: after.backupResponsible ?? null,
         delegationSlackId: after.delegation ?? null,

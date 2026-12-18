@@ -12,6 +12,7 @@ export type UpcomingTask = {
   deadlineTime: string | null;
   urgency: "light" | "asap" | "turbo";
   taskType: "normal" | "on_demand";
+  recurrence?: string | null;
 };
 
 export type CompletedTask = {
@@ -146,6 +147,7 @@ export async function getDashboardData(
         deadlineTime: true,
         urgency: true,
         taskType: true,
+        recurrence: true,
       },
       orderBy: {
         term: "asc",
@@ -182,6 +184,7 @@ export async function getDashboardData(
         deadlineTime: task.deadlineTime,
         urgency: task.urgency,
         taskType: task.taskType,
+        recurrence: task.recurrence ?? null,
       };
     })
   );
