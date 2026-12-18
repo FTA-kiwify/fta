@@ -13,6 +13,16 @@ function toSafeUtcDateFromIso(dateIso: string): Date {
   return new Date(`${dateIso}T${String(SAFE_UTC_HOUR).padStart(2, "0")}:00:00.000Z`);
 }
 
+// "Hoje" no fuso de São Paulo (toISOString usa UTC: depois das 21h já seria amanhã)
+function todayIsoSaoPaulo(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 function addMonthsClampedUTC(date: Date, months: number): Date {
   const y = date.getUTCFullYear();
   const m = date.getUTCMonth();
@@ -79,6 +89,61 @@ function nextTermFromRecurrence(base: Date, recurrence: Recurrence): Date {
   }
 }
 
+/**
+ * Calcula a âncora e o prazo efetivo da próxima instância.
+ * Garante que o prazo nunca fique antes de "hoje" (todayIso, fuso SP).
+ */
+export function computeNextRecurrence(base: Date, recurrence: Recurrence, todayIso: string) {
+  let nextAnchor =
+    nextTermFromRecurrence(
+      base,
+      recurrence
+    );
+
+  /*
+   * Data efetiva em que a tarefa ficará disponível.
+   *
+   * Daily:
+   * sábado/domingo -> próximo dia útil.
+   *
+   * Demais recorrências:
+   * sábado/domingo -> dia útil anterior.
+   */
+
+  const effectiveTerm = (anchor: Date) => {
+    if (recurrence === "daily") return moveToNextWeekdayUTC(anchor);
+
+    const previous = moveToPreviousWeekdayUTC(anchor);
+
+    // Se recuar para o dia útil anterior cair no passado (ex.: âncora no
+    // domingo e hoje é sábado), usa o próximo dia útil em vez de pular um ciclo.
+    if (toIsoFromDateUTC(previous) < todayIso && toIsoFromDateUTC(anchor) >= todayIso) {
+      return moveToNextWeekdayUTC(anchor);
+    }
+
+    return previous;
+  };
+
+  let nextTerm = effectiveTerm(nextAnchor);
+
+  // ✅ Nunca cria a próxima instância com data passada.
+  // Ex.: mensal do dia 05 concluída com atraso no dia 18 -> a "próxima" (05)
+  // já passou; pula para a seguinte, mantendo o mesmo ritmo da recorrência.
+
+  for (let i = 0; i < 400 && toIsoFromDateUTC(nextTerm) < todayIso; i++) {
+    nextAnchor = nextTermFromRecurrence(nextAnchor, recurrence);
+    nextTerm = effectiveTerm(nextAnchor);
+  }
+
+  if (toIsoFromDateUTC(nextTerm) < todayIso) {
+    // segurança extra (não deveria acontecer)
+    nextTerm = moveToNextWeekdayUTC(toSafeUtcDateFromIso(todayIso));
+  }
+
+
+  return { nextAnchor, nextTerm };
+}
+
 export async function createNextRecurringTaskFromCompleted(args: { completedTaskId: string }) {
   const completed = await prisma.task.findUnique({
     where: { id: args.completedTaskId },
@@ -121,12 +186,12 @@ export async function createNextRecurringTaskFromCompleted(args: { completedTask
     recurrence === "daily"
       ? (
         completed.term ??
-        toSafeUtcDateFromIso(toIsoFromDateUTC(new Date()))
+        toSafeUtcDateFromIso(todayIsoSaoPaulo())
       )
       : (
         completed.recurrenceAnchor ??
         completed.term ??
-        toSafeUtcDateFromIso(toIsoFromDateUTC(new Date()))
+        toSafeUtcDateFromIso(todayIsoSaoPaulo())
       );
   /*
  * Data teórica da próxima recorrência.
@@ -136,25 +201,7 @@ export async function createNextRecurringTaskFromCompleted(args: { completedTask
  * mesmo quando o prazo precisar ser ajustado
  * por cair no fim de semana.
  */
-  const nextAnchor =
-    nextTermFromRecurrence(
-      base,
-      recurrence
-    );
-
-  /*
-   * Data efetiva em que a tarefa ficará disponível.
-   *
-   * Daily:
-   * sábado/domingo -> próximo dia útil.
-   *
-   * Demais recorrências:
-   * sábado/domingo -> dia útil anterior.
-   */
-  const nextTerm =
-    recurrence === "daily"
-      ? moveToNextWeekdayUTC(nextAnchor)
-      : moveToPreviousWeekdayUTC(nextAnchor);
+  const { nextAnchor, nextTerm } = computeNextRecurrence(base, recurrence, todayIsoSaoPaulo());
 
   const nextAnchorIso =
     toIsoFromDateUTC(nextAnchor);

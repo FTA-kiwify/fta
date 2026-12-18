@@ -22,6 +22,9 @@ const HOLIDAYS_API_BASE = "https://brasilapi.com.br/api/feriados/v1";
 
 // cache por ano (pra não bater na API toda hora)
 const holidayCache = new Map<number, Set<string>>();
+// se a API falhar, tenta de novo depois de 1h (antes ficava sem feriados até reiniciar)
+const holidayCacheFailedAt = new Map<number, number>();
+const HOLIDAY_RETRY_MS = 60 * 60 * 1000;
 
 type BrasilApiHoliday = {
   date: string; // "YYYY-MM-DD"
@@ -30,7 +33,10 @@ type BrasilApiHoliday = {
 };
 
 async function getHolidaySetForYear(year: number): Promise<Set<string>> {
-  if (holidayCache.has(year)) return holidayCache.get(year)!;
+  const failedAt = holidayCacheFailedAt.get(year);
+  if (holidayCache.has(year) && (!failedAt || Date.now() - failedAt < HOLIDAY_RETRY_MS)) {
+    return holidayCache.get(year)!;
+  }
 
   try {
     const res = await fetch(`${HOLIDAYS_API_BASE}/${year}`, {
@@ -49,10 +55,12 @@ async function getHolidaySetForYear(year: number): Promise<Set<string>> {
     );
 
     holidayCache.set(year, set);
+    holidayCacheFailedAt.delete(year);
     return set;
   } catch (e) {
-    // fallback: se API falhar, considera apenas fim de semana
+    // fallback: se API falhar, considera apenas fim de semana (e tenta de novo em 1h)
     holidayCache.set(year, new Set());
+    holidayCacheFailedAt.set(year, Date.now());
     return holidayCache.get(year)!;
   }
 }
@@ -126,7 +134,12 @@ async function rollToNextBusinessDayIso(fromIso: string): Promise<string> {
   return fromIso;
 }
 
-export async function rolloverOverdueTasksForResponsible(args: { slackUserId: string }) {
+export async function rolloverOverdueTasksForResponsible(args: {
+  slackUserId: string;
+  // true = só corrige tarefas ATRASADAS (prazo antes de hoje); não mexe nas de hoje.
+  // Usado nas rodadas extras (manhã e ao subir o servidor).
+  onlyOverdue?: boolean;
+}) {
   const { slackUserId } = args;
 
   const nowSp = getSaoPauloParts(new Date());
@@ -173,7 +186,9 @@ export async function rolloverOverdueTasksForResponsible(args: { slackUserId: st
     //    - antes do cutoff: move para HOJE (se hoje não for útil, vai pro próximo útil)
     //    - depois do cutoff: move para PRÓXIMO DIA ÚTIL (amanhã -> útil)
     if (termSpIso < todayIso) {
-      const toIso = nextBusinessIso;
+      // Antes do corte vai para hoje (ou o próximo dia útil); depois do corte, para o próximo dia útil.
+      // (antes ia sempre para o próximo dia útil, diferente do que o comentário dizia)
+      const toIso = afterCutoff ? nextBusinessIso : todayBusinessIso;
 
       await prisma.task.update({
         where: { id: t.id },
@@ -186,7 +201,7 @@ export async function rolloverOverdueTasksForResponsible(args: { slackUserId: st
 
     // 2) Se é PARA HOJE (term == hoje) e passou do cutoff:
     //    - move para PRÓXIMO DIA ÚTIL
-    if (termSpIso === todayIso && afterCutoff) {
+    if (termSpIso === todayIso && afterCutoff && !args.onlyOverdue) {
       const toIso = nextBusinessIso;
 
       await prisma.task.update({

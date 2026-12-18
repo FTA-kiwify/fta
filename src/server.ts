@@ -7,6 +7,7 @@ import fastifyStatic from "@fastify/static";
 import multipart from "@fastify/multipart";
 import { googleOAuthRoutes } from "./routes/googleOAuthRoutes";
 import { googleCalendarTestRoutes } from "./routes/googleCalendarTestRoutes";
+import { requireAdmin } from "./admin/auth";
 import { startPruneDoneTasksCron } from "./jobs/pruneDoneTasksCron";
 import { adminRoutes } from "./routes/admin";
 import { portalRoutes } from "./routes/portal";
@@ -34,8 +35,16 @@ async function main() {
   });
   
 
-  app.register(googleOAuthRoutes, { prefix: "/google" });
-  app.register(googleCalendarTestRoutes, { prefix: "/google" });
+  // Conexão do Google Calendar: só administradores (login do /admin).
+  // Antes qualquer pessoa podia trocar a conta Google usada pela agenda.
+  app.register(
+    async (googleApp) => {
+      googleApp.addHook("preHandler", requireAdmin);
+      await googleApp.register(googleOAuthRoutes);
+      await googleApp.register(googleCalendarTestRoutes);
+    },
+    { prefix: "/google" }
+  );
 
 
   // ✅ DEBUG rápido: se aparecer undefined aqui, achamos o culpado

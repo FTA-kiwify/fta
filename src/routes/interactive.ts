@@ -1332,7 +1332,18 @@ export async function interactive(app: FastifyInstance, slack: WebClient) {
               delegation: oldTask.delegation ?? userSlackId,
               responsible: oldTask.responsible,
               backupResponsible: oldTask.backupResponsible ?? null,
-              term: oldTask.term ?? null,
+              // ✅ reaberta não pode nascer com data passada: usa hoje se o prazo já venceu
+              term: (() => {
+                if (!oldTask.term) return null;
+                const todayIsoReopen = new Intl.DateTimeFormat("en-CA", {
+                  timeZone: "America/Sao_Paulo",
+                  year: "numeric",
+                  month: "2-digit",
+                  day: "2-digit",
+                }).format(new Date());
+                const todayDate = new Date(`${todayIsoReopen}T03:00:00.000Z`);
+                return oldTask.term < todayDate ? todayDate : oldTask.term;
+              })(),
               deadlineTime: oldTask.deadlineTime ?? null,
               recurrence: oldTask.recurrence ?? null,
               dependsOnId: oldTask.dependsOnId ?? null,
