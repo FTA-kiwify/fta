@@ -25,6 +25,7 @@
     "@fastify/formbody": "^8.0.2",
     "@fastify/multipart": "^10.1.1",
     "@fastify/static": "^10.1.12",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@notionhq/client": "^5.23.2",
     "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@prisma/adapter-pg": "^7.10.1",

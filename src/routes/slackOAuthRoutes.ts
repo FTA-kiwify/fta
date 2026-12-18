@@ -7,6 +7,7 @@ import {
   setPortalCookie,
   signPortalSession,
 } from "../portal/auth";
+import { consumeMcpReturnPath } from "../mcp/loginReturn";
 
 const OAUTH_STATE_COOKIE = "fta_slack_oauth_state";
 
@@ -329,7 +330,11 @@ export async function slackOAuthRoutes(
 
       setPortalCookie(reply, token);
 
-      return reply.redirect("/portal");
+      // Se o login começou pela conexão do FTA no Claude (MCP),
+      // volta para a tela de autorização. Caso contrário, segue para o portal.
+      const mcpReturnPath = consumeMcpReturnPath(request, reply);
+
+      return reply.redirect(mcpReturnPath ?? "/portal");
 
     }
   );
